@@ -1,0 +1,6 @@
+{
+  "name": "Attendance Management System",
+  "description": "A comprehensive and high-fidelity Attendance Management System containing dashboards for Admins, Principals, HODs, Teachers, and Students, complete with session creation, interactive marking, low attendance alerts, CSV export, and an intuitive student absent calendar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
