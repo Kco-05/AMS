@@ -99,6 +99,15 @@ const teachingAssignmentInclude = {
     include: {
       department: true,
       academicYear: true,
+      students: {
+        select: {
+          id: true,
+          usn: true,
+          user: {
+            select: { name: true }
+          }
+        }
+      }
     },
   },
   academicYear: true,

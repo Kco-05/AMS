@@ -375,3 +375,31 @@ export async function getAttendanceSummaryForStudent(studentId: string) {
     })
     .sort((a, b) => a.subject.code.localeCompare(b.subject.code));
 }
+
+export async function getTeacherAttendanceAudits(teacherId: string) {
+  return prisma.attendanceAudit.findMany({
+    where: {
+      attendance: {
+        session: {
+          assignment: {
+            teacherId
+          }
+        }
+      }
+    },
+    include: {
+      attendance: {
+        include: {
+          session: true,
+          student: {
+            include: {
+              user: { select: { name: true } }
+            }
+          }
+        }
+      }
+    },
+    orderBy: { changedAt: "desc" }
+  });
+}
+

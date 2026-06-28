@@ -24,5 +24,6 @@ router.get("/class-sessions/:id", classSessionController.getMyClassSessionById);
 router.post("/attendance", attendanceController.markAttendance);
 router.patch("/attendance/:id", attendanceController.updateAttendance);
 router.get("/attendance/session/:sessionId", attendanceController.getMyAttendanceForSession);
+router.get("/attendance-audits", attendanceController.getMyAttendanceAudits);
 
 export default router;

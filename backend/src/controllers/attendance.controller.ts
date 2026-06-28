@@ -241,3 +241,15 @@ export async function getMyAttendanceSummary(req: Request, res: Response) {
     return handleError(error, res);
   }
 }
+
+export async function getMyAttendanceAudits(req: Request, res: Response) {
+  const teacher = await resolveTeacher(req, res);
+  if (!teacher) return;
+
+  try {
+    const audits = await attendanceService.getTeacherAttendanceAudits(teacher.id);
+    return res.status(200).json({ audits });
+  } catch (error) {
+    return handleError(error, res);
+  }
+}

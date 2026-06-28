@@ -3,173 +3,115 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
-import { 
-  Student, 
-  User, 
-  ClassSession, 
-  Attendance, 
-  Subject, 
-  Section, 
-  Department, 
-  TeachingAssignment, 
-  SemesterOffering, 
-  DepartmentSubject,
-  AttendanceSummary
-} from '../types';
-import { 
-  calculateCurrentSummaries, 
-  mockHistoricalSummaries 
-} from '../mockData';
-import { Calendar, Download, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, Clock, BookOpen, Layers, ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { studentApi } from '../api/student';
+import { Calendar, Download, AlertTriangle, CheckCircle2, ChevronLeft, ChevronRight, BookOpen, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
+import { Clock } from 'lucide-react';
 
-interface StudentDashboardProps {
-  currentStudent: Student;
-  currentStudentUser: User;
-  allStudents: Student[];
-  allUsers: User[];
-  allSessions: ClassSession[];
-  allAttendance: Attendance[];
-  allSubjects: Subject[];
-  allSections: Section[];
-  allDepartments: Department[];
-  allTeachingAssignments: TeachingAssignment[];
-  allSemesterOfferings: SemesterOffering[];
-  allDeptSubjects: DepartmentSubject[];
-  onSelectStudent: (studentId: string) => void;
-}
+export default function StudentDashboard() {
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-export default function StudentDashboard({
-  currentStudent,
-  currentStudentUser,
-  allStudents,
-  allUsers,
-  allSessions,
-  allAttendance,
-  allSubjects,
-  allSections,
-  allDepartments,
-  allTeachingAssignments,
-  allSemesterOfferings,
-  allDeptSubjects,
-  onSelectStudent
-}: StudentDashboardProps) {
-  // Option to switch between Student personas to test different viewpoints
-  const studentUsers = useMemo(() => {
-    const studentUserIds = allStudents.map(s => s.user_id);
-    return allUsers.filter(u => studentUserIds.includes(u.id));
-  }, [allStudents, allUsers]);
+  // States for fetched data
+  const [summaries, setSummaries] = useState<any[]>([]);
+  const [attendanceLogs, setAttendanceLogs] = useState<any[]>([]);
+  const [studentDetails, setStudentDetails] = useState({
+    usn: 'Unknown',
+    semester: 6,
+    sectionName: 'Unknown',
+    departmentName: 'Unknown'
+  });
 
-  // Current selected semester (6 is current, 5 is previous)
   const [selectedSemester, setSelectedSemester] = useState<number>(6);
-
-  // State to track expanded subject row for minimal overview / view details feature
   const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
-
-  // Month state for Calendar View (June 2026 is where our sessions are populated)
+  
   const [currentYear, setCurrentYear] = useState(2026);
-  const [currentMonth, setCurrentMonth] = useState(5); // June (0-indexed represents January, 5 represents June)
+  const [currentMonth, setCurrentMonth] = useState(5); 
 
-  // Calculate current semester summaries dynamically
-  const currentSummaries = useMemo(() => {
-    return calculateCurrentSummaries(
-      currentStudent.id,
-      allStudents,
-      allSessions,
-      allAttendance,
-      allTeachingAssignments,
-      allSemesterOfferings,
-      allDeptSubjects,
-      allSubjects
-    );
-  }, [currentStudent.id, allStudents, allSessions, allAttendance, allTeachingAssignments, allSemesterOfferings, allDeptSubjects, allSubjects]);
-
-  // Combined current and historical summaries
-  const displayedSummaries = useMemo(() => {
-    if (selectedSemester === 6) {
-      return currentSummaries;
-    } else {
-      // Return previous sem 5 summaries for this specific student
-      return mockHistoricalSummaries.filter(
-        hs => hs.student_id === currentStudent.id && hs.semester === selectedSemester
-      );
+  useEffect(() => {
+    async function loadData() {
+      try {
+        setLoading(true);
+        setError(null);
+        
+        const [attData, sumData] = await Promise.all([
+          studentApi.getAttendance(),
+          studentApi.getAttendanceSummary()
+        ]);
+        
+        setSummaries(sumData.summary);
+        
+        const logs = attData.records.map((att: any) => {
+          const session = att.session;
+          const assignment = session.assignment;
+          const offering = assignment.offering;
+          const ds = offering.deptSubject;
+          const sub = ds.subject;
+          
+          return {
+            sessionId: session.id,
+            date: session.date ? session.date.substring(0, 10) : '', 
+            time: `${session.startTime} - ${session.endTime}`,
+            hours: session.hours,
+            subjectCode: sub.code,
+            subjectName: sub.name,
+            semester: ds.semester,
+            topic: session.topic || 'N/A',
+            status: att.status,
+            remarks: att.remarks || 'None',
+            type: sub.type,
+            credits: sub.credits
+          };
+        });
+        
+        setAttendanceLogs(logs);
+        
+        if (attData.records.length > 0) {
+          const first = attData.records[0] as any;
+          setStudentDetails({
+            usn: first.student.usn,
+            semester: first.student.currentSemester || first.student.semester || 6,
+            sectionName: first.session.assignment.section.name,
+            departmentName: first.session.assignment.offering.deptSubject.department.name
+          });
+          
+          if (first.student.currentSemester) {
+            setSelectedSemester(first.student.currentSemester);
+          }
+        }
+        
+      } catch (err: any) {
+        setError(err.response?.data?.message || 'Failed to load dashboard data');
+      } finally {
+        setLoading(false);
+      }
     }
-  }, [selectedSemester, currentSummaries, currentStudent.id]);
+    
+    loadData();
+  }, []);
 
-  // Student's section name
-  const sectionName = useMemo(() => {
-    const sec = allSections.find(s => s.id === currentStudent.section_id);
-    return sec ? sec.name : 'Unknown';
-  }, [allSections, currentStudent.section_id]);
+  const displayedSummaries = useMemo(() => {
+    return summaries.filter(s => s.semester === selectedSemester);
+  }, [summaries, selectedSemester]);
 
-  // Student's department name
-  const departmentName = useMemo(() => {
-    const sec = allSections.find(s => s.id === currentStudent.section_id);
-    if (!sec) return 'Computer Science';
-    const dept = allDepartments.find(d => d.id === sec.department_id);
-    return dept ? dept.name : 'Computer Science';
-  }, [allSections, allDepartments, currentStudent.section_id]);
-
-  // Gather student's specific session logs for exporting and displaying
-  const studentLogs = useMemo(() => {
-    return allSessions.flatMap(session => {
-      // Find teaching assignment to check if it matches the student's section or if the student took this class
-      const ta = allTeachingAssignments.find(item => item.id === session.assignment_id);
-      if (!ta) return [];
-
-      // Check if session is in student's section
-      if (ta.section_id !== currentStudent.section_id) return [];
-
-      // Get student attendance status
-      const att = allAttendance.find(a => a.session_id === session.id && a.student_id === currentStudent.id);
-      if (!att) return [];
-
-      // Subject offering details
-      const offering = allSemesterOfferings.find(o => o.id === ta.offering_id);
-      if (!offering) return [];
-
-      const ds = allDeptSubjects.find(item => item.id === offering.dept_subject_id);
-      if (!ds) return [];
-
-      const sub = allSubjects.find(s => s.id === ds.subject_id);
-      if (!sub) return [];
-
-      return [{
-        sessionId: session.id,
-        date: session.date,
-        time: `${session.start_time} - ${session.end_time}`,
-        hours: session.hours,
-        subjectCode: sub.code,
-        subjectName: sub.name,
-        semester: ds.semester,
-        topic: session.topic || 'N/A',
-        status: att.status,
-        remarks: att.remarks || 'None'
-      }];
-    });
-  }, [allSessions, allTeachingAssignments, allSemesterOfferings, allDeptSubjects, allSubjects, allAttendance, currentStudent]);
-
-  // Get Calendar days in June 2026
-  // Days in month structure
   const calendarDays = useMemo(() => {
     const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    const firstDayIndex = new Date(currentYear, currentMonth, 1).getDay(); // Sunday=0, Monday=1...
+    const firstDayIndex = new Date(currentYear, currentMonth, 1).getDay(); 
 
     const daysList = [];
 
-    // Fill blanks for previous month
     for (let i = 0; i < firstDayIndex; i++) {
       daysList.push({ isBlank: true, dayNum: 0, dateStr: '' });
     }
 
-    // Fill actual days
     for (let day = 1; day <= daysInMonth; day++) {
       const formattedDay = day < 10 ? `0${day}` : `${day}`;
       const formattedMonth = (currentMonth + 1) < 10 ? `0${currentMonth + 1}` : `${currentMonth + 1}`;
       const dateStr = `${currentYear}-${formattedMonth}-${formattedDay}`;
 
-      // Find sessions on this day
-      const sessionsOnDay = studentLogs.filter(log => log.date === dateStr);
+      const sessionsOnDay = attendanceLogs.filter(log => log.date === dateStr);
 
       daysList.push({
         isBlank: false,
@@ -184,16 +126,13 @@ export default function StudentDashboard({
     }
 
     return daysList;
-  }, [currentYear, currentMonth, studentLogs]);
+  }, [currentYear, currentMonth, attendanceLogs]);
 
-  // Selected calendar day for detailed preview
   const [selectedCalendarDay, setSelectedCalendarDay] = useState<any>(null);
 
-  // CSV Exporter
   const handleExportCSV = () => {
-    // Columns: Date, Subject Code, Subject Name, Time, Hours, Status, Topic, Remarks
     const headers = ['Date', 'Subject Code', 'Subject Name', 'Class Time', 'Hours Conducted', 'Attendance Status', 'Lesson Topic', 'Teacher Remarks'];
-    const rows = studentLogs
+    const rows = attendanceLogs
       .filter(log => log.semester === selectedSemester)
       .map(log => [
         log.date,
@@ -211,7 +150,7 @@ export default function StudentDashboard({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.setAttribute('href', url);
-    link.setAttribute('download', `Attendance_Log_${currentStudentUser.name}_Sem${selectedSemester}.csv`);
+    link.setAttribute('download', `Attendance_Log_${user?.name}_Sem${selectedSemester}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -219,40 +158,35 @@ export default function StudentDashboard({
 
   const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 text-natural-muted animate-spin" />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      {/* Top Banner with Persona Toggle */}
+      {error && (
+        <div className="bg-red-50 text-red-600 p-4 rounded-xl text-sm flex items-start gap-3 border border-red-100">
+          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
+          <p>{error}</p>
+        </div>
+      )}
+
+      {/* Top Banner */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-natural-sand">
         <div>
           <span className="text-xs font-semibold text-[#8AA682] bg-[#8AA682]/15 px-2.5 py-1 rounded-full uppercase tracking-wider font-mono">
             Student Portal
           </span>
-          <h2 className="text-3xl font-serif font-medium text-natural-dark mt-2" id="student_header_name">
-            Welcome, {currentStudentUser.name}
+          <h2 className="text-3xl font-serif font-medium text-natural-dark mt-2">
+            Welcome, {user?.name}
           </h2>
           <p className="text-xs text-natural-muted mt-1">
-            USN: <span className="font-mono font-semibold text-natural-dark">{currentStudent.usn}</span> | Dept: {departmentName} | Section: {sectionName} | Semester: {currentStudent.semester}
+            USN: <span className="font-mono font-semibold text-natural-dark">{studentDetails.usn}</span> | Dept: {studentDetails.departmentName} | Section: {studentDetails.sectionName} | Semester: {studentDetails.semester}
           </p>
-        </div>
-
-        {/* Persona Selector for Testing */}
-        <div className="flex items-center gap-3 bg-natural-clay p-2.5 rounded-xl border border-natural-cream">
-          <Layers className="h-4 w-4 text-natural-muted" />
-          <span className="text-xs text-natural-text font-medium">Switch Student:</span>
-          <select 
-            className="text-xs bg-white border border-natural-cream rounded-md py-1 px-2 focus:outline-none focus:ring-2 focus:ring-natural-sage font-medium text-natural-text"
-            value={currentStudent.id}
-            onChange={(e) => onSelectStudent(e.target.value)}
-          >
-            {allStudents.map(student => {
-              const u = allUsers.find(user => user.id === student.user_id);
-              return (
-                <option key={student.id} value={student.id}>
-                  {u?.name || 'Unknown'} ({student.usn})
-                </option>
-              );
-            })}
-          </select>
         </div>
       </div>
 
@@ -270,42 +204,34 @@ export default function StudentDashboard({
 
               {/* Semester Switcher Tabs */}
               <div className="flex items-center gap-1.5 bg-natural-clay p-1 rounded-lg border border-natural-cream">
-                <button
-                  onClick={() => setSelectedSemester(6)}
-                  className={`text-xs px-3 py-1.5 rounded-md font-medium transition-all ${
-                    selectedSemester === 6
-                      ? 'bg-white text-natural-dark shadow-sm'
-                      : 'text-natural-muted hover:bg-natural-sand/20'
-                  }`}
-                >
-                  Current (Sem 6)
-                </button>
-                <button
-                  onClick={() => setSelectedSemester(5)}
-                  className={`text-xs px-3 py-1.5 rounded-md font-medium transition-all ${
-                    selectedSemester === 5
-                      ? 'bg-white text-natural-dark shadow-sm'
-                      : 'text-natural-muted hover:bg-natural-sand/20'
-                  }`}
-                >
-                  Previous (Sem 5)
-                </button>
+                {[studentDetails.semester, studentDetails.semester - 1].filter(s => s > 0).map((sem) => (
+                  <button
+                    key={sem}
+                    onClick={() => setSelectedSemester(sem)}
+                    className={`text-xs px-3 py-1.5 rounded-md font-medium transition-all ${
+                      selectedSemester === sem
+                        ? 'bg-white text-natural-dark shadow-sm'
+                        : 'text-natural-muted hover:bg-natural-sand/20'
+                    }`}
+                  >
+                    Sem {sem} {sem === studentDetails.semester && '(Current)'}
+                  </button>
+                ))}
               </div>
             </div>
 
             {/* Attendance metrics overview */}
             <div className="grid grid-cols-3 gap-4 mb-6">
               {displayedSummaries.map((sum) => {
-                const sub = allSubjects.find(s => s.id === sum.subject_id);
+                const sub = sum.subject;
                 if (!sub) return null;
-                // color gauge
                 const isShortage = sum.percentage < 75;
                 return (
                   <div key={sum.id} className={`p-4 rounded-xl border ${isShortage ? 'bg-[#C97B63]/5 border-[#C97B63]/25 text-[#C97B63]' : 'bg-[#8AA682]/5 border-[#8AA682]/25 text-natural-dark'}`}>
                     <div className="text-xs font-mono font-medium text-natural-muted mb-1 truncate">{sub.code}</div>
-                    <div className="text-2xl font-bold font-mono">{sum.percentage}%</div>
+                    <div className="text-2xl font-bold font-mono">{Number(sum.percentage).toFixed(1)}%</div>
                     <div className="flex items-center justify-between mt-2">
-                      <span className="text-[10px] text-natural-muted">{sum.classes_attended}/{sum.classes_conducted} Hrs</span>
+                      <span className="text-[10px] text-natural-muted">{sum.classesAttended}/{sum.classesConducted} Hrs</span>
                       <span className={`text-[9px] font-semibold px-1.5 py-0.5 rounded-md ${isShortage ? 'bg-[#C97B63]/15 text-[#C97B63]' : 'bg-[#8AA682]/15 text-natural-forest'}`}>
                         {isShortage ? 'Shortage' : 'Eligible'}
                       </span>
@@ -331,7 +257,7 @@ export default function StudentDashboard({
                 </thead>
                 <tbody className="divide-y divide-natural-clay/50 text-xs text-natural-text">
                   {displayedSummaries.map((sum) => {
-                    const sub = allSubjects.find(s => s.id === sum.subject_id);
+                    const sub = sum.subject;
                     if (!sub) return null;
                     const isShortage = sum.percentage < 75;
                     const isExpanded = expandedRowId === sum.id;
@@ -346,7 +272,7 @@ export default function StudentDashboard({
                             <div className="text-[10px] text-natural-muted font-mono">{sub.code}</div>
                           </td>
                           <td className="py-3.5 text-right font-mono font-bold text-natural-dark text-sm">
-                            {sum.percentage}%
+                            {Number(sum.percentage).toFixed(1)}%
                           </td>
                           <td className="py-3.5 text-right">
                             <span className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded ${
@@ -392,11 +318,11 @@ export default function StudentDashboard({
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-[10px] uppercase font-bold text-natural-muted tracking-wider block">Conducted Hours</span>
-                                  <span className="text-natural-dark font-mono font-semibold">{sum.classes_conducted} hrs</span>
+                                  <span className="text-natural-dark font-mono font-semibold">{sum.classesConducted} hrs</span>
                                 </div>
                                 <div className="space-y-1">
                                   <span className="text-[10px] uppercase font-bold text-natural-muted tracking-wider block">Attended Hours</span>
-                                  <span className="text-natural-forest font-mono font-bold">{sum.classes_attended} hrs</span>
+                                  <span className="text-natural-forest font-mono font-bold">{sum.classesAttended} hrs</span>
                                 </div>
                               </div>
                               <div className="mt-3 pt-3 border-t border-natural-cream flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-natural-muted">
@@ -439,7 +365,7 @@ export default function StudentDashboard({
           </div>
 
           {/* Active Attendance Warnings if any */}
-          {currentSummaries.some(s => s.percentage < 75) && (
+          {displayedSummaries.some(s => s.percentage < 75) && (
             <div className="bg-[#C97B63]/10 border border-[#C97B63]/25 p-4 rounded-2xl flex items-start gap-3">
               <AlertTriangle className="h-5 w-5 text-[#C97B63] shrink-0 mt-0.5" />
               <div>
@@ -458,7 +384,7 @@ export default function StudentDashboard({
             <div className="flex items-center justify-between mb-4 pb-4 border-b border-natural-cream">
               <div>
                 <h3 className="text-xl font-serif font-medium text-natural-dark">Attendance Calendar</h3>
-                <p className="text-xs text-natural-muted">June 2026 Academic Term View</p>
+                <p className="text-xs text-natural-muted">Academic Term View</p>
               </div>
 
               {/* Month/Year selector controls */}
@@ -509,7 +435,6 @@ export default function StudentDashboard({
                   return <div key={`blank-${idx}`} className="aspect-square bg-natural-clay/20 rounded-lg"></div>;
                 }
 
-                // Decide color coding based on presence/absence
                 let bgStyle = 'bg-natural-clay/50 text-natural-text hover:bg-natural-clay border border-transparent';
                 let indicatorDot = null;
 
@@ -619,7 +544,7 @@ export default function StudentDashboard({
                             <span className="font-semibold text-natural-muted">Topic:</span> {sess.topic}
                           </div>
 
-                          {sess.remarks !== 'None' && (
+                          {sess.remarks && sess.remarks !== 'None' && (
                             <div className="text-[10px] text-[#C97B63] font-semibold mt-1 pl-1 border-l-2 border-[#C97B63]">
                               Remarks: {sess.remarks}
                             </div>

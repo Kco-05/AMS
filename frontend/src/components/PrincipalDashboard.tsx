@@ -63,6 +63,9 @@ export default function PrincipalDashboard({
   allDeptSubjects
 }: PrincipalDashboardProps) {
 
+  // Tab state
+  const [pTab, setPTab] = useState<'roster' | 'past_col'>('roster');
+
   // Selected Department Filter (Default: CSE)
   const [selectedDeptId, setSelectedDeptId] = useState<string>('dept_cse');
   const [filterSem, setFilterSem] = useState<number>(6);
