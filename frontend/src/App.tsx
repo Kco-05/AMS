@@ -177,11 +177,9 @@ function AppContent() {
           <div className="animate-fade-in space-y-8 md:space-y-10">
             
             {activeRole === 'PRINCIPAL' && (
-              // @ts-ignore: Dashboard will be refactored in Phase 2
-              <PrincipalDashboard />
+              <PrincipalDashboard currentPrincipalUser={user!} />
             )}
             {activeRole === 'ADMIN' && (
-              // @ts-ignore: Dashboard will be refactored in Phase 5
               <AdminDashboard />
             )}
             {activeRole === 'STUDENT' && <StudentDashboard />}

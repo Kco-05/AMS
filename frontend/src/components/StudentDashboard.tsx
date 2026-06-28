@@ -41,20 +41,79 @@ export default function StudentDashboard() {
           studentApi.getAttendanceSummary()
         ]);
         
-        setSummaries(sumData.summary);
-        
-        const logs = attData.records.map((att: any) => {
+        // Mismatch 4 fix: the live-computed summary has no `semester` field;
+        // derive it from deptSubject.semester on each record and attach it.
+        // Also fix Mismatch 6: use subject.id as a stable key instead of
+        // the non-existent sum.id.
+        const rawSummary: any[] = sumData.summary ?? [];
+
+        // Build a subject-id → semester map from the attendance records
+        // so we can annotate each summary entry with the correct semester.
+        const subjectSemesterMap = new Map<string, number>();
+        for (const att of attData.records as any[]) {
+          const ds = att.session?.assignment?.offering?.deptSubject;
+          if (ds?.subject?.id) {
+            subjectSemesterMap.set(ds.subject.id, ds.semester);
+          }
+        }
+
+        const annotatedSummary = rawSummary.map((s: any) => ({
+          ...s,
+          // Use subject.id as a stable row key (fixes Mismatch 6)
+          id: s.id ?? s.subject?.id ?? s.subject?.code,
+          // Attach semester derived from attendance data (fixes Mismatch 4)
+          semester: s.semester ?? subjectSemesterMap.get(s.subject?.id) ?? null,
+        }));
+
+        setSummaries(annotatedSummary);
+
+        // Helper: extract HH:MM from a Prisma @db.Time value.
+        // Prisma returns Time fields as ISO Date strings (e.g. "1970-01-01T08:30:00.000Z").
+        // Mismatch 2 fix.
+        function toHHMM(raw: string | null | undefined): string {
+          if (!raw) return '';
+          // If already HH:MM
+          if (/^\d{2}:\d{2}$/.test(raw)) return raw;
+          try {
+            const d = new Date(raw);
+            const h = String(d.getUTCHours()).padStart(2, '0');
+            const m = String(d.getUTCMinutes()).padStart(2, '0');
+            return `${h}:${m}`;
+          } catch {
+            return raw;
+          }
+        }
+
+        const logs = (attData.records as any[]).map((att: any) => {
           const session = att.session;
           const assignment = session.assignment;
           const offering = assignment.offering;
           const ds = offering.deptSubject;
           const sub = ds.subject;
-          
+
+          // Mismatch 1 fix: Prisma maps session_date → sessionDate, not date.
+          const rawDate: string | null | undefined = session.sessionDate;
+          const date = rawDate ? rawDate.substring(0, 10) : '';
+
+          // Mismatch 2 fix: extract HH:MM from Date objects.
+          const startHHMM = toHHMM(session.startTime);
+          const endHHMM = toHHMM(session.endTime);
+
+          // Mismatch 3 fix: ClassSession has no `hours` column;
+          // derive it from start/end times.
+          let hours: number = 1;
+          if (startHHMM && endHHMM) {
+            const [sh, sm] = startHHMM.split(':').map(Number);
+            const [eh, em] = endHHMM.split(':').map(Number);
+            const diffMins = (eh * 60 + em) - (sh * 60 + sm);
+            if (diffMins > 0) hours = Math.round(diffMins / 60);
+          }
+
           return {
             sessionId: session.id,
-            date: session.date ? session.date.substring(0, 10) : '', 
-            time: `${session.startTime} - ${session.endTime}`,
-            hours: session.hours,
+            date,
+            time: `${startHHMM} - ${endHHMM}`,
+            hours,
             subjectCode: sub.code,
             subjectName: sub.name,
             semester: ds.semester,
@@ -65,21 +124,23 @@ export default function StudentDashboard() {
             credits: sub.credits
           };
         });
-        
+
         setAttendanceLogs(logs);
-        
-        if (attData.records.length > 0) {
+
+        if ((attData.records as any[]).length > 0) {
           const first = attData.records[0] as any;
+          const detectedSemester = first.student.currentSemester ?? first.student.semester ?? 6;
           setStudentDetails({
             usn: first.student.usn,
-            semester: first.student.currentSemester || first.student.semester || 6,
+            semester: detectedSemester,
             sectionName: first.session.assignment.section.name,
             departmentName: first.session.assignment.offering.deptSubject.department.name
           });
-          
-          if (first.student.currentSemester) {
-            setSelectedSemester(first.student.currentSemester);
-          }
+          setSelectedSemester(detectedSemester);
+        } else if (annotatedSummary.length > 0) {
+          // Fallback: pick highest semester from summary
+          const sems = annotatedSummary.map((s: any) => s.semester).filter(Boolean) as number[];
+          if (sems.length > 0) setSelectedSemester(Math.max(...sems));
         }
         
       } catch (err: any) {
@@ -92,7 +153,17 @@ export default function StudentDashboard() {
     loadData();
   }, []);
 
+  // Mismatch 5 fix: derive available semesters from actual data rather than
+  // assuming only currentSemester and currentSemester - 1.
+  const availableSemesters = useMemo(() => {
+    const semSet = new Set<number>();
+    summaries.forEach(s => { if (s.semester != null) semSet.add(s.semester); });
+    return Array.from(semSet).sort((a, b) => b - a); // descending
+  }, [summaries]);
+
   const displayedSummaries = useMemo(() => {
+    // Mismatch 4 fix: now that each summary entry carries a `semester` field
+    // (annotated in the load effect above), the filter works correctly.
     return summaries.filter(s => s.semester === selectedSemester);
   }, [summaries, selectedSemester]);
 
@@ -202,9 +273,9 @@ export default function StudentDashboard() {
                 <p className="text-xs text-natural-muted">Official academic percentage requirements</p>
               </div>
 
-              {/* Semester Switcher Tabs */}
+              {/* Semester Switcher Tabs — generated from backend data (Mismatch 5 fix) */}
               <div className="flex items-center gap-1.5 bg-natural-clay p-1 rounded-lg border border-natural-cream">
-                {[studentDetails.semester, studentDetails.semester - 1].filter(s => s > 0).map((sem) => (
+                {availableSemesters.map((sem) => (
                   <button
                     key={sem}
                     onClick={() => setSelectedSemester(sem)}
@@ -217,6 +288,9 @@ export default function StudentDashboard() {
                     Sem {sem} {sem === studentDetails.semester && '(Current)'}
                   </button>
                 ))}
+                {availableSemesters.length === 0 && (
+                  <span className="text-xs px-3 py-1.5 text-natural-muted">Sem {studentDetails.semester} (Current)</span>
+                )}
               </div>
             </div>
 
@@ -226,8 +300,10 @@ export default function StudentDashboard() {
                 const sub = sum.subject;
                 if (!sub) return null;
                 const isShortage = sum.percentage < 75;
+                // Mismatch 6 fix: use stable subject-based id, not undefined sum.id
+                const rowKey = sum.id ?? sub.id ?? sub.code;
                 return (
-                  <div key={sum.id} className={`p-4 rounded-xl border ${isShortage ? 'bg-[#C97B63]/5 border-[#C97B63]/25 text-[#C97B63]' : 'bg-[#8AA682]/5 border-[#8AA682]/25 text-natural-dark'}`}>
+                  <div key={rowKey} className={`p-4 rounded-xl border ${isShortage ? 'bg-[#C97B63]/5 border-[#C97B63]/25 text-[#C97B63]' : 'bg-[#8AA682]/5 border-[#8AA682]/25 text-natural-dark'}`}>
                     <div className="text-xs font-mono font-medium text-natural-muted mb-1 truncate">{sub.code}</div>
                     <div className="text-2xl font-bold font-mono">{Number(sum.percentage).toFixed(1)}%</div>
                     <div className="flex items-center justify-between mt-2">
@@ -260,11 +336,13 @@ export default function StudentDashboard() {
                     const sub = sum.subject;
                     if (!sub) return null;
                     const isShortage = sum.percentage < 75;
-                    const isExpanded = expandedRowId === sum.id;
+                    // Mismatch 6 fix: stable key
+                    const rowKey = sum.id ?? sub.id ?? sub.code;
+                    const isExpanded = expandedRowId === rowKey;
                     return (
-                      <React.Fragment key={sum.id}>
+                      <React.Fragment key={rowKey}>
                         <tr 
-                          onClick={() => setExpandedRowId(isExpanded ? null : sum.id)}
+                          onClick={() => setExpandedRowId(isExpanded ? null : rowKey)}
                           className="hover:bg-natural-clay/30 transition cursor-pointer"
                         >
                           <td className="py-3.5 pl-2">
