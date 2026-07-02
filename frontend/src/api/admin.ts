@@ -4,7 +4,7 @@ export const adminApi = {
   // Departments
   getDepartments: async () => {
     const { data } = await api.get('/api/admin/departments');
-    return data;
+    return data.departments;
   },
   createDepartment: async (dept: any) => {
     const { data } = await api.post('/api/admin/departments', dept);
@@ -15,10 +15,20 @@ export const adminApi = {
     return data;
   },
 
+  // Academic Years
+  getAcademicYears: async () => {
+    const { data } = await api.get('/api/admin/academic-years');
+    return data.academicYears;
+  },
+  createAcademicYear: async (payload: { yearName: string; startDate: string; endDate: string; isCurrent: boolean }) => {
+    const { data } = await api.post('/api/admin/academic-years', payload);
+    return data;
+  },
+
   // Sections
   getSections: async () => {
     const { data } = await api.get('/api/admin/sections');
-    return data;
+    return data.sections;
   },
   createSection: async (section: any) => {
     const { data } = await api.post('/api/admin/sections', section);
@@ -32,17 +42,22 @@ export const adminApi = {
   // Subjects
   getSubjects: async () => {
     const { data } = await api.get('/api/admin/subjects');
-    return data;
+    return data.subjects;
   },
   createSubject: async (subject: any) => {
     const { data } = await api.post('/api/admin/subjects', subject);
-    return data;
+    return data.subject;
   },
   deleteSubject: async (id: string) => {
     const { data } = await api.delete(`/api/admin/subjects/${id}`);
     return data;
   },
-  createDepartmentSubject: async (payload: any) => {
+  createDepartmentSubject: async (payload: {
+    departmentId: string;
+    subjectId: string;
+    semester: number;
+    isDefault: boolean;
+  }) => {
     const { data } = await api.post('/api/admin/department-subjects', payload);
     return data;
   },
@@ -50,9 +65,16 @@ export const adminApi = {
   // Students
   getStudents: async () => {
     const { data } = await api.get('/api/admin/students');
-    return data;
+    return data.students;
   },
-  createStudent: async (student: any) => {
+  createStudent: async (student: {
+    name: string;
+    departmentId: string;
+    sectionId: string;
+    academicYearId: string;
+    admissionYear: number;
+    currentSemester: number;
+  }) => {
     const { data } = await api.post('/api/admin/students', student);
     return data;
   },
@@ -64,14 +86,25 @@ export const adminApi = {
   // Teachers
   getTeachers: async () => {
     const { data } = await api.get('/api/admin/teachers');
-    return data;
+    return data.teachers;
   },
-  createTeacher: async (teacher: any) => {
+  createTeacher: async (teacher: {
+    name: string;
+    email: string;
+    departmentId: string;
+    employeeId: string;
+    isHod: boolean;
+    isActive: boolean;
+  }) => {
     const { data } = await api.post('/api/admin/teachers', teacher);
     return data;
   },
   deleteTeacher: async (id: string) => {
     const { data } = await api.delete(`/api/admin/teachers/${id}`);
+    return data;
+  },
+  updateTeacher: async (id: string, payload: any) => {
+    const { data } = await api.put(`/api/admin/teachers/${id}`, payload);
     return data;
   }
 };

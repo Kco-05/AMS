@@ -22,7 +22,7 @@ import { Role } from '../types';
 export default function AdminDashboard() {
 
   // Current active admin sub-tab
-  const [adminTab, setAdminTab] = useState<'departments' | 'sections' | 'subjects' | 'users'>('departments');
+  const [adminTab, setAdminTab] = useState<'departments' | 'sections' | 'subjects' | 'users' | 'academicYears'>('departments');
 
   // API State
   const [loading, setLoading] = useState(true);
@@ -33,29 +33,39 @@ export default function AdminDashboard() {
   const [subjects, setSubjects] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
   const [teachers, setTeachers] = useState<any[]>([]);
+  const [academicYears, setAcademicYears] = useState<any[]>([]);
+
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [formSuccess, setFormSuccess] = useState<Record<string, string>>({});
+  const [emailEdited, setEmailEdited] = useState(false);
+
+  // Edit teacher state
+  const [editingTeacherId, setEditingTeacherId] = useState<string | null>(null);
+  const [editTeacherForm, setEditTeacherForm] = useState({ name: '', email: '', departmentId: '', employeeId: '', isHod: false, isActive: true });
 
   // FORM STATES
   // Department form
   const [deptForm, setDeptForm] = useState({ name: '', code: '' });
   // Section form
-  const [secForm, setSecForm] = useState({ departmentId: '', semester: 6, name: '', capacity: 60 });
+  const [secForm, setSecForm] = useState({ departmentId: '', academicYearId: '', semester: 6, name: '', capacity: 60 });
   // Subject form
   const [subForm, setSubForm] = useState({ name: '', code: '', credits: 3, type: 'CORE' as 'CORE' | 'ELECTIVE', departmentId: '', semester: 6 });
+  // Academic year form
+  const [acaForm, setAcaForm] = useState({ yearName: '', startDate: '', endDate: '', isCurrent: false });
   // User form
   const [userForm, setUserForm] = useState({
     name: '',
     email: '',
-    password: 'password123',
     role: 'STUDENT' as Role,
     // Student fields
-    usn: '',
-    semester: 6,
-    batchYear: '2022-26',
+    admissionYear: new Date().getFullYear(),
+    currentSemester: 6,
     sectionId: '',
+    academicYearId: '',
     // Teacher fields
     departmentId: '',
-    designation: 'Assistant Professor',
-    is_hod: false
+    employeeId: '',
+    isHod: false
   });
 
   const fetchData = async () => {
@@ -63,12 +73,13 @@ export default function AdminDashboard() {
       setLoading(true);
       setError(null);
       
-      const [deptRes, secRes, subRes, studRes, teachRes] = await Promise.all([
+      const [deptRes, secRes, subRes, studRes, teachRes, acaRes] = await Promise.all([
         adminApi.getDepartments(),
         adminApi.getSections(),
         adminApi.getSubjects(),
         adminApi.getStudents(),
-        adminApi.getTeachers()
+        adminApi.getTeachers(),
+        adminApi.getAcademicYears()
       ]);
 
       setDepartments(deptRes || []);
@@ -76,12 +87,18 @@ export default function AdminDashboard() {
       setSubjects(subRes || []);
       setStudents(studRes || []);
       setTeachers(teachRes || []);
+      setAcademicYears(acaRes || []);
 
       // Default drop-down assignments
       if (deptRes && deptRes.length > 0) {
         setSecForm(prev => prev.departmentId ? prev : { ...prev, departmentId: deptRes[0].id });
         setSubForm(prev => prev.departmentId ? prev : { ...prev, departmentId: deptRes[0].id });
         setUserForm(prev => prev.departmentId ? prev : { ...prev, departmentId: deptRes[0].id });
+      }
+
+      if (acaRes && acaRes.length > 0) {
+        setSecForm(prev => prev.academicYearId ? prev : { ...prev, academicYearId: acaRes[0].id });
+        setUserForm(prev => prev.academicYearId ? prev : { ...prev, academicYearId: acaRes[0].id });
       }
 
       if (secRes && secRes.length > 0) {
@@ -99,9 +116,15 @@ export default function AdminDashboard() {
     fetchData();
   }, []);
 
+  const clearMessages = (form: string) => {
+    setFormErrors(prev => ({...prev, [form]: ''}));
+    setFormSuccess(prev => ({...prev, [form]: ''}));
+  };
+
   // Handle department submit
   const handleDeptSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    clearMessages('dept');
     if (!deptForm.name || !deptForm.code) return;
     
     try {
@@ -110,9 +133,10 @@ export default function AdminDashboard() {
         code: deptForm.code.toUpperCase()
       });
       setDeptForm({ name: '', code: '' });
+      setFormSuccess(prev => ({...prev, dept: 'Department created successfully'}));
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, dept: err.response?.data?.message || err.message}));
     }
   };
 
@@ -122,26 +146,53 @@ export default function AdminDashboard() {
       await adminApi.deleteDepartment(id);
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, dept: err.response?.data?.message || err.message}));
+    }
+  };
+
+  // Handle academic year submit
+  const handleAcaSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearMessages('aca');
+    if (!acaForm.yearName || !acaForm.startDate || !acaForm.endDate) return;
+    
+    try {
+      await adminApi.createAcademicYear({
+        yearName: acaForm.yearName,
+        startDate: acaForm.startDate,
+        endDate: acaForm.endDate,
+        isCurrent: acaForm.isCurrent
+      });
+      setAcaForm({ yearName: '', startDate: '', endDate: '', isCurrent: false });
+      setFormSuccess(prev => ({...prev, aca: 'Academic Year created successfully'}));
+      fetchData();
+    } catch (err: any) {
+      setFormErrors(prev => ({...prev, aca: err.response?.data?.message || err.message}));
     }
   };
 
   // Handle section submit
   const handleSecSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!secForm.departmentId || !secForm.name || !secForm.capacity) return;
+    clearMessages('sec');
+    if (!secForm.departmentId || !secForm.name || !secForm.capacity || !secForm.academicYearId) {
+      setFormErrors(prev => ({...prev, sec: 'Please fill in all required fields'}));
+      return;
+    }
 
     try {
       await adminApi.createSection({
         departmentId: secForm.departmentId,
+        academicYearId: secForm.academicYearId,
         name: secForm.name,
         semester: Number(secForm.semester),
         capacity: Number(secForm.capacity)
       });
       setSecForm(prev => ({ ...prev, name: '', capacity: 60 }));
+      setFormSuccess(prev => ({...prev, sec: 'Section created successfully'}));
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, sec: err.response?.data?.message || err.message}));
     }
   };
 
@@ -150,10 +201,19 @@ export default function AdminDashboard() {
     const val = prompt("Enter new class capacity limit number:", currentVal.toString());
     if (val && !isNaN(Number(val))) {
       try {
-        await adminApi.updateSection(secId, { capacity: Number(val) });
+        const secToUpdate = sections.find(s => s.id === secId);
+        if (!secToUpdate) return;
+        await adminApi.updateSection(secId, { 
+          departmentId: secToUpdate.departmentId,
+          academicYearId: secToUpdate.academicYearId,
+          semester: secToUpdate.semester,
+          name: secToUpdate.name,
+          isActive: secToUpdate.isActive,
+          capacity: Number(val) 
+        });
         fetchData();
       } catch (err: any) {
-        alert(err.response?.data?.message || err.message);
+        setFormErrors(prev => ({...prev, sec: err.response?.data?.message || err.message}));
       }
     }
   };
@@ -161,19 +221,20 @@ export default function AdminDashboard() {
   const handleSecDelete = async (id: string) => {
     if (!window.confirm("Delete this section?")) return;
     try {
-       // Since the adminApi has no explicit deleteSection but routes.ts does, I'll use it
-       // Wait, I mapped deleteSection in adminApi? Let me check. I might need to add it to adminApi if I forgot.
-       // (I did not add deleteSection to api/admin.ts but it is in backend). Let's just use window alert for now if missing.
-       alert("Section deletion is disabled in frontend due to complex cascading constraints.");
+       setFormErrors(prev => ({...prev, sec: "Section deletion is disabled in frontend due to complex cascading constraints."}));
     } catch (err: any) {
-      alert(err.message);
+      setFormErrors(prev => ({...prev, sec: err.message}));
     }
   };
 
   // Handle subject submit
   const handleSubjectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subForm.name || !subForm.code || !subForm.departmentId) return;
+    clearMessages('sub');
+    if (!subForm.name || !subForm.code || !subForm.departmentId) {
+      setFormErrors(prev => ({...prev, sub: 'Please fill in all required fields'}));
+      return;
+    }
 
     try {
       const newSub = await adminApi.createSubject({
@@ -186,15 +247,16 @@ export default function AdminDashboard() {
       // Also map it to the department
       await adminApi.createDepartmentSubject({
         departmentId: subForm.departmentId,
-        subjectId: newSub.id,
+        subjectId: newSub.id, // now this works because newSub is data.subject
         semester: Number(subForm.semester),
-        isDefaultOffered: subForm.type === 'CORE'
+        isDefault: subForm.type === 'CORE'
       });
 
       setSubForm(prev => ({ ...prev, name: '', code: '', credits: 3 }));
+      setFormSuccess(prev => ({...prev, sub: 'Subject defined successfully'}));
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, sub: err.response?.data?.message || err.message}));
     }
   };
 
@@ -204,39 +266,44 @@ export default function AdminDashboard() {
       await adminApi.deleteSubject(id);
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, sub: err.response?.data?.message || err.message}));
     }
   };
 
   // Handle user creation
   const handleUserSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!userForm.name || !userForm.email) return;
-
+    clearMessages('user');
+    
     try {
       if (userForm.role === 'STUDENT') {
-        const gUSN = userForm.usn || `1NT22CS${Math.floor(100 + Math.random() * 900)}`;
+        if (!userForm.name) {
+          setFormErrors(prev => ({...prev, user: 'Name is required'}));
+          return;
+        }
         await adminApi.createStudent({
-          email: userForm.email,
-          password: userForm.password,
           name: userForm.name,
           departmentId: userForm.departmentId,
           sectionId: userForm.sectionId,
-          usn: gUSN,
-          semester: Number(userForm.semester),
-          batchYear: userForm.batchYear
+          academicYearId: userForm.academicYearId,
+          admissionYear: Number(userForm.admissionYear),
+          currentSemester: Number(userForm.currentSemester)
         });
       } else if (userForm.role === 'TEACHER' || userForm.role === 'HOD') {
+        if (!userForm.name || !userForm.email || !userForm.employeeId) {
+          setFormErrors(prev => ({...prev, user: 'Name, Email, and Employee ID are required for staff'}));
+          return;
+        }
         await adminApi.createTeacher({
-          email: userForm.email,
-          password: userForm.password,
           name: userForm.name,
+          email: userForm.email,
           departmentId: userForm.departmentId,
-          designation: userForm.designation,
-          isHod: userForm.role === 'HOD' || userForm.is_hod
+          employeeId: userForm.employeeId,
+          isHod: userForm.role === 'HOD' || userForm.isHod,
+          isActive: true
         });
       } else {
-        alert("Creation of Principal or Admin roles is currently disabled in the UI for security.");
+        setFormErrors(prev => ({...prev, user: 'Creation of Principal or Admin roles is currently disabled'}));
         return;
       }
 
@@ -244,13 +311,36 @@ export default function AdminDashboard() {
         ...prev,
         name: '',
         email: '',
-        usn: '',
-        is_hod: false
+        employeeId: '',
+        isHod: false
       }));
+      setEmailEdited(false);
+      setFormSuccess(prev => ({...prev, user: 'User provisioned successfully'}));
       
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, user: err.response?.data?.message || err.message}));
+    }
+  };
+
+  const handleTeacherEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearMessages('userList');
+    if (!editingTeacherId) return;
+    
+    try {
+      await adminApi.updateTeacher(editingTeacherId, {
+        name: editTeacherForm.name,
+        email: editTeacherForm.email,
+        departmentId: editTeacherForm.departmentId,
+        employeeId: editTeacherForm.employeeId,
+        isHod: editTeacherForm.isHod,
+        isActive: editTeacherForm.isActive
+      });
+      setEditingTeacherId(null);
+      fetchData();
+    } catch (err: any) {
+      setFormErrors(prev => ({...prev, userList: err.response?.data?.message || err.message}));
     }
   };
 
@@ -264,7 +354,7 @@ export default function AdminDashboard() {
       }
       fetchData();
     } catch (err: any) {
-      alert(err.response?.data?.message || err.message);
+      setFormErrors(prev => ({...prev, userList: err.response?.data?.message || err.message}));
     }
   };
 
@@ -356,6 +446,14 @@ export default function AdminDashboard() {
           }`}
         >
           <Users className="h-3.5 w-3.5 inline mr-1.5" /> Users Registry
+        </button>
+        <button
+          onClick={() => setAdminTab('academicYears')}
+          className={`px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer ${
+            adminTab === 'academicYears' ? 'border-[#8AA682] text-natural-dark font-bold' : 'border-transparent text-natural-muted hover:text-natural-dark'
+          }`}
+        >
+          <BookOpen className="h-3.5 w-3.5 inline mr-1.5" /> Academic Years
         </button>
       </div>
 
@@ -529,7 +627,20 @@ export default function AdminDashboard() {
                           <td className="px-5 py-3.5 font-mono text-[10.5px] text-slate-500">
                             Dept: {deptCode} <br/> {teacher.designation}
                           </td>
-                          <td className="px-5 py-3.5 text-right">
+                          <td className="px-5 py-3.5 text-right space-x-1">
+                            <button onClick={() => {
+                              setEditingTeacherId(teacher.id);
+                              setEditTeacherForm({
+                                name: teacher.user?.name || '',
+                                email: teacher.user?.email || '',
+                                departmentId: teacher.departmentId,
+                                employeeId: teacher.employeeId,
+                                isHod: teacher.isHod,
+                                isActive: teacher.isActive
+                              });
+                            }} className="p-1.5 text-slate-400 hover:text-[#8AA682] hover:bg-[#8AA682]/10 rounded transition-colors" title="Edit Teacher">
+                              <Edit className="h-4 w-4" />
+                            </button>
                             <button onClick={() => handleUserDelete(teacher.id, 'TEACHER')} className="p-1.5 text-rose-500 hover:bg-rose-50 rounded transition-colors" title="Deactivate User">
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -551,7 +662,7 @@ export default function AdminDashboard() {
                             </span>
                           </td>
                           <td className="px-5 py-3.5 font-mono text-[10.5px] text-slate-500">
-                            USN: {student.usn} <br/> Sec: {sec?.name || 'N/A'} (Sem {student.semester})
+                            USN: {student.usn} <br/> Sec: {sec?.name || 'N/A'} (Sem {student.currentSemester})
                           </td>
                           <td className="px-5 py-3.5 text-right">
                             <button onClick={() => handleUserDelete(student.id, 'STUDENT')} className="p-1.5 text-rose-500 hover:bg-rose-50 rounded transition-colors" title="Deactivate User">
@@ -570,6 +681,46 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          {adminTab === 'academicYears' && (
+            <div className="animate-fade-in">
+              <div className="p-5 border-b border-natural-sand">
+                <h3 className="font-bold text-natural-dark">Academic Years Registry</h3>
+                <p className="text-xs text-natural-muted mt-1">Foundational time-blocks for sections and enrollment.</p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-natural-clay/10 text-natural-muted uppercase font-bold text-[10px] tracking-wider">
+                    <tr>
+                      <th className="px-5 py-3">Year Name</th>
+                      <th className="px-5 py-3">Start Date</th>
+                      <th className="px-5 py-3">End Date</th>
+                      <th className="px-5 py-3 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-natural-sand">
+                    {academicYears.map(ay => (
+                      <tr key={ay.id} className="hover:bg-slate-50">
+                        <td className="px-5 py-3.5 font-bold text-slate-700">{ay.name || ay.yearName}</td>
+                        <td className="px-5 py-3.5 font-mono text-slate-500">{new Date(ay.startDate).toLocaleDateString()}</td>
+                        <td className="px-5 py-3.5 font-mono text-slate-500">{new Date(ay.endDate).toLocaleDateString()}</td>
+                        <td className="px-5 py-3.5 text-center">
+                          {ay.isCurrent ? (
+                            <span className="bg-[#8AA682]/15 text-[#8AA682] px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[9px]">Current</span>
+                          ) : (
+                            <span className="bg-slate-100 text-slate-500 px-2 py-0.5 rounded font-bold uppercase tracking-wider text-[9px]">Past</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {academicYears.length === 0 && (
+                      <tr><td colSpan={4} className="p-6 text-center text-natural-muted italic">No academic years registered</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
         </div>
 
         {/* RIGHT COLUMN: Action Forms */}
@@ -580,6 +731,8 @@ export default function AdminDashboard() {
               <h3 className="font-bold text-natural-dark border-b border-natural-sand pb-3 mb-4 flex items-center gap-2">
                 <Plus className="h-4 w-4 text-[#8AA682]" /> Add New Department
               </h3>
+              {formErrors.dept && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.dept}</div>}
+              {formSuccess.dept && <div className="mb-4 p-2.5 bg-[#8AA682]/10 border border-[#8AA682]/20 text-[#8AA682] font-bold text-xs rounded-lg">{formSuccess.dept}</div>}
               <form onSubmit={handleDeptSubmit} className="space-y-4 text-xs font-medium">
                 <div>
                   <label className="block text-slate-500 mb-1">Department Name <span className="text-rose-500">*</span></label>
@@ -601,12 +754,26 @@ export default function AdminDashboard() {
               <h3 className="font-bold text-natural-dark border-b border-natural-sand pb-3 mb-4 flex items-center gap-2">
                 <Plus className="h-4 w-4 text-[#8AA682]" /> Construct Section
               </h3>
+              {formErrors.sec && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.sec}</div>}
+              {formSuccess.sec && <div className="mb-4 p-2.5 bg-[#8AA682]/10 border border-[#8AA682]/20 text-[#8AA682] font-bold text-xs rounded-lg">{formSuccess.sec}</div>}
               <form onSubmit={handleSecSubmit} className="space-y-4 text-xs font-medium">
                 <div>
                   <label className="block text-slate-500 mb-1">Department</label>
                   <select value={secForm.departmentId} onChange={e => setSecForm(prev => ({...prev, departmentId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
                     {departments.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-slate-500 mb-1">Academic Year</label>
+                  {academicYears.length === 0 ? (
+                    <div className="p-2 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg font-bold">
+                      ⚠️ Create an Academic Year first to add sections.
+                    </div>
+                  ) : (
+                    <select value={secForm.academicYearId} onChange={e => setSecForm(prev => ({...prev, academicYearId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
+                      {academicYears.map(ay => <option key={ay.id} value={ay.id}>{ay.name || ay.yearName}</option>)}
+                    </select>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -622,7 +789,7 @@ export default function AdminDashboard() {
                   <label className="block text-slate-500 mb-1">Section Name (e.g. "A", "B", "Alpha") <span className="text-rose-500">*</span></label>
                   <input required type="text" value={secForm.name} onChange={e => setSecForm(prev => ({...prev, name: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
                 </div>
-                <button type="submit" className="w-full py-2.5 rounded-lg bg-[#8AA682] text-white font-bold tracking-wide hover:bg-[#728c6a] transition-colors">
+                <button type="submit" disabled={academicYears.length === 0} className="w-full py-2.5 rounded-lg bg-[#8AA682] text-white font-bold tracking-wide hover:bg-[#728c6a] transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                   Create Section
                 </button>
               </form>
@@ -634,6 +801,8 @@ export default function AdminDashboard() {
               <h3 className="font-bold text-natural-dark border-b border-natural-sand pb-3 mb-4 flex items-center gap-2">
                 <Plus className="h-4 w-4 text-[#8AA682]" /> Define Subject Node
               </h3>
+              {formErrors.sub && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.sub}</div>}
+              {formSuccess.sub && <div className="mb-4 p-2.5 bg-[#8AA682]/10 border border-[#8AA682]/20 text-[#8AA682] font-bold text-xs rounded-lg">{formSuccess.sub}</div>}
               <form onSubmit={handleSubjectSubmit} className="space-y-4 text-xs font-medium">
                 <div>
                   <label className="block text-slate-500 mb-1">Owning Department</label>
@@ -680,39 +849,61 @@ export default function AdminDashboard() {
               <h3 className="font-bold text-natural-dark border-b border-natural-sand pb-3 mb-4 flex items-center gap-2">
                 <UserPlus className="h-4 w-4 text-[#8AA682]" /> Provision User Access
               </h3>
+              {formErrors.user && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.user}</div>}
+              {formSuccess.user && <div className="mb-4 p-2.5 bg-[#8AA682]/10 border border-[#8AA682]/20 text-[#8AA682] font-bold text-xs rounded-lg">{formSuccess.user}</div>}
               <form onSubmit={handleUserSubmit} className="space-y-4 text-xs font-medium max-h-[600px] overflow-y-auto pr-2">
                 
                 <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 mb-4">
                   <label className="block text-slate-500 mb-2 font-bold uppercase tracking-wider text-[10px]">Access Level / Role</label>
                   <select value={userForm.role} onChange={e => setUserForm(prev => ({...prev, role: e.target.value as any}))} className="w-full p-2 rounded border border-slate-200 focus:outline-none font-bold text-slate-700 bg-white">
                     <option value="STUDENT">Student</option>
-                    <option value="TEACHER">Instructor</option>
-                    <option value="HOD">Head of Department (HOD)</option>
+                    <option value="FACULTY">Faculty</option>
                   </select>
                 </div>
+
+                {userForm.role === 'FACULTY' && (
+                  <div className="bg-purple-50 p-3 rounded-lg border border-purple-200 mb-4 animate-fade-in">
+                    <label className="block text-purple-700 mb-2 font-bold uppercase tracking-wider text-[10px]">Faculty Role</label>
+                    <select value={userForm.isHod ? 'HOD' : 'TEACHER'} onChange={e => setUserForm(prev => ({...prev, isHod: e.target.value === 'HOD'}))} className="w-full p-2 rounded border border-purple-200 focus:outline-none font-bold text-purple-900 bg-white">
+                      <option value="TEACHER">Instructor (Teacher)</option>
+                      <option value="HOD">Head of Department (HOD)</option>
+                    </select>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-slate-500 mb-1">Full Name <span className="text-rose-500">*</span></label>
                   <input required type="text" value={userForm.name} onChange={e => setUserForm(prev => ({...prev, name: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
                 </div>
                 
-                <div>
-                  <label className="block text-slate-500 mb-1">Login Email <span className="text-rose-500">*</span></label>
-                  <input required type="email" value={userForm.email} onChange={e => setUserForm(prev => ({...prev, email: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
-                </div>
+                {userForm.role !== 'STUDENT' && (
+                  <div>
+                    <label className="block text-slate-500 mb-1">Login Email <span className="text-rose-500">*</span></label>
+                    <input required type="email" value={userForm.email} onChange={e => {
+                      setUserForm(prev => ({...prev, email: e.target.value}));
+                      setEmailEdited(true);
+                    }} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+                  </div>
+                )}
 
                 {userForm.role === 'STUDENT' && (
                   <div className="space-y-3 animate-fade-in pt-2 border-t border-slate-100">
                     <div className="text-[10px] uppercase font-bold text-natural-muted tracking-wider mb-2">Student Particulars</div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-slate-500 mb-1">USN (Auto if blank)</label>
-                        <input type="text" value={userForm.usn} onChange={e => setUserForm(prev => ({...prev, usn: e.target.value}))} placeholder="e.g. 1NT21CS001" className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none uppercase" />
+                        <label className="block text-slate-500 mb-1">Admission Year <span className="text-rose-500">*</span></label>
+                        <input type="number" min="1900" max="2100" required value={userForm.admissionYear} onChange={e => setUserForm(prev => ({...prev, admissionYear: Number(e.target.value)}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
                       </div>
                       <div>
-                        <label className="block text-slate-500 mb-1">Semester</label>
-                        <input type="number" min="1" max="8" value={userForm.semester} onChange={e => setUserForm(prev => ({...prev, semester: Number(e.target.value)}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+                        <label className="block text-slate-500 mb-1">Current Semester <span className="text-rose-500">*</span></label>
+                        <input type="number" min="1" max="8" required value={userForm.currentSemester} onChange={e => setUserForm(prev => ({...prev, currentSemester: Number(e.target.value)}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
                       </div>
+                    </div>
+                    <div>
+                      <label className="block text-slate-500 mb-1">Academic Year</label>
+                      <select value={userForm.academicYearId} onChange={e => setUserForm(prev => ({...prev, academicYearId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
+                        {academicYears.map(ay => <option key={ay.id} value={ay.id}>{ay.name || ay.yearName}</option>)}
+                      </select>
                     </div>
                     <div>
                       <label className="block text-slate-500 mb-1">Department</label>
@@ -732,18 +923,29 @@ export default function AdminDashboard() {
                   </div>
                 )}
 
-                {(userForm.role === 'TEACHER' || userForm.role === 'HOD') && (
+                {userForm.role === 'FACULTY' && (
                   <div className="space-y-3 animate-fade-in pt-2 border-t border-slate-100">
                     <div className="text-[10px] uppercase font-bold text-natural-muted tracking-wider mb-2">Staff Particulars</div>
-                    <div>
-                      <label className="block text-slate-500 mb-1">Assigned Department</label>
-                      <select value={userForm.departmentId} onChange={e => setUserForm(prev => ({...prev, departmentId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
-                        {departments.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-slate-500 mb-1">Official Designation</label>
-                      <input type="text" value={userForm.designation} onChange={e => setUserForm(prev => ({...prev, designation: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-slate-500 mb-1">Employee ID <span className="text-rose-500">*</span></label>
+                        <input required type="text" value={userForm.employeeId} onChange={e => {
+                          const val = e.target.value;
+                          setUserForm(prev => {
+                            const updates: any = { employeeId: val };
+                            if (!emailEdited) {
+                              updates.email = `${val.toLowerCase()}@nitk.edu.in`;
+                            }
+                            return {...prev, ...updates};
+                          });
+                        }} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none uppercase" />
+                      </div>
+                      <div>
+                        <label className="block text-slate-500 mb-1">Assigned Department</label>
+                        <select value={userForm.departmentId} onChange={e => setUserForm(prev => ({...prev, departmentId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
+                          {departments.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+                        </select>
+                      </div>
                     </div>
                   </div>
                 )}
@@ -755,9 +957,101 @@ export default function AdminDashboard() {
             </div>
           )}
 
+          {adminTab === 'academicYears' && (
+            <div className="animate-fade-in">
+              <h3 className="font-bold text-natural-dark border-b border-natural-sand pb-3 mb-4 flex items-center gap-2">
+                <Plus className="h-4 w-4 text-[#8AA682]" /> Create Academic Year
+              </h3>
+              {formErrors.aca && <div className="mb-4 p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.aca}</div>}
+              {formSuccess.aca && <div className="mb-4 p-2.5 bg-[#8AA682]/10 border border-[#8AA682]/20 text-[#8AA682] font-bold text-xs rounded-lg">{formSuccess.aca}</div>}
+              <form onSubmit={handleAcaSubmit} className="space-y-4 text-xs font-medium">
+                <div>
+                  <label className="block text-slate-500 mb-1">Year Name (e.g. "2025-26") <span className="text-rose-500">*</span></label>
+                  <input required type="text" value={acaForm.yearName} onChange={e => setAcaForm(prev => ({...prev, yearName: e.target.value}))} placeholder="e.g. 2025-26" className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none focus:border-[#8AA682]" />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-500 mb-1">Start Date <span className="text-rose-500">*</span></label>
+                    <input required type="date" value={acaForm.startDate} onChange={e => setAcaForm(prev => ({...prev, startDate: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="block text-slate-500 mb-1">End Date <span className="text-rose-500">*</span></label>
+                    <input required type="date" value={acaForm.endDate} onChange={e => setAcaForm(prev => ({...prev, endDate: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input type="checkbox" id="isCurrent" checked={acaForm.isCurrent} onChange={e => setAcaForm(prev => ({...prev, isCurrent: e.target.checked}))} className="rounded border-slate-300 text-[#8AA682] focus:ring-[#8AA682]" />
+                  <label htmlFor="isCurrent" className="text-slate-600 font-bold">Set as Current Year</label>
+                </div>
+                <button type="submit" className="w-full py-2.5 rounded-lg bg-[#8AA682] text-white font-bold tracking-wide hover:bg-[#728c6a] transition-colors">
+                  Initialize Year
+                </button>
+              </form>
+            </div>
+          )}
+
         </div>
 
       </div>
+
+      {/* Teacher Edit Modal */}
+      {editingTeacherId && (
+        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden animate-fade-in">
+            <div className="p-5 border-b border-slate-100 flex justify-between items-center">
+              <h3 className="font-bold text-natural-dark text-lg">Edit Faculty details</h3>
+              <button onClick={() => setEditingTeacherId(null)} className="text-slate-400 hover:text-slate-600">×</button>
+            </div>
+            
+            <form onSubmit={handleTeacherEditSubmit} className="p-5 space-y-4 text-xs font-medium">
+              {formErrors.userList && <div className="p-2.5 bg-rose-50 border border-rose-200 text-rose-700 text-xs rounded-lg">{formErrors.userList}</div>}
+              
+              <div>
+                <label className="block text-slate-500 mb-1">Full Name</label>
+                <input required type="text" value={editTeacherForm.name} onChange={e => setEditTeacherForm(prev => ({...prev, name: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+              </div>
+              
+              <div>
+                <label className="block text-slate-500 mb-1">Email</label>
+                <input required type="email" value={editTeacherForm.email} onChange={e => setEditTeacherForm(prev => ({...prev, email: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none" />
+              </div>
+
+              <div>
+                <label className="block text-slate-500 mb-1">Employee ID (Read Only)</label>
+                <input readOnly type="text" value={editTeacherForm.employeeId} className="w-full p-2.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-400 outline-none" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-500 mb-1">Assigned Department</label>
+                  <select value={editTeacherForm.departmentId} onChange={e => setEditTeacherForm(prev => ({...prev, departmentId: e.target.value}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
+                    {departments.map(d => <option key={d.id} value={d.id}>{d.name} ({d.code})</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-500 mb-1">Role Type</label>
+                  <select value={editTeacherForm.isHod ? 'HOD' : 'TEACHER'} onChange={e => setEditTeacherForm(prev => ({...prev, isHod: e.target.value === 'HOD'}))} className="w-full p-2.5 rounded-lg border border-slate-200 focus:outline-none">
+                    <option value="TEACHER">Instructor</option>
+                    <option value="HOD">HOD</option>
+                  </select>
+                </div>
+              </div>
+              
+              <div className="flex items-center gap-2 mt-4 pt-4 border-t border-slate-100">
+                <input type="checkbox" id="isActive" checked={editTeacherForm.isActive} onChange={e => setEditTeacherForm(prev => ({...prev, isActive: e.target.checked}))} className="rounded border-slate-300 text-[#8AA682] focus:ring-[#8AA682]" />
+                <label htmlFor="isActive" className="text-slate-600 font-bold">Account Active</label>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-4">
+                <button type="button" onClick={() => setEditingTeacherId(null)} className="px-4 py-2 text-slate-500 hover:text-slate-700 font-bold">Cancel</button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#8AA682] text-white font-bold tracking-wide hover:bg-[#728c6a] transition-colors">
+                  Save Changes
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

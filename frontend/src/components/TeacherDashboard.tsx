@@ -270,10 +270,9 @@ export default function TeacherDashboard({
     try {
       const res = await teacherApi.createClassSession({
         assignmentId: sessionForm.assignmentId,
-        date: sessionForm.date,
+        sessionDate: sessionForm.date,
         startTime: sessionForm.startTime,
         endTime: sessionForm.endTime,
-        hours: Number(sessionForm.hours),
         topic: sessionForm.topic
       });
       

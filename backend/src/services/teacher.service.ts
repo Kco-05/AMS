@@ -1,9 +1,12 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, UserRole } from "@prisma/client";
 
 import { prisma } from "../prisma/prisma";
+import { hashPassword } from "./auth.service";
 
 export interface TeacherInput {
-  userId: string;
+  name: string;
+  email: string;
+  password?: string;
   departmentId: string;
   employeeId: string;
   isHod: boolean;
@@ -44,7 +47,7 @@ export class TeacherNotFoundError extends Error {
 
 export class InvalidTeacherReferenceError extends Error {
   constructor() {
-    super("User or department does not exist");
+    super("Department does not exist");
   }
 }
 
@@ -56,7 +59,9 @@ export class ActiveHodExistsError extends Error {
 
 function normalizeTeacherInput(input: TeacherInput): TeacherInput {
   return {
-    userId: input.userId.trim(),
+    name: input.name.trim(),
+    email: input.email.trim(),
+    password: input.password,
     departmentId: input.departmentId.trim(),
     employeeId: input.employeeId.trim(),
     isHod: input.isHod,
@@ -72,19 +77,13 @@ function isForeignKeyError(error: unknown) {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
 }
 
-async function assertValidReferences(userId: string, departmentId: string) {
-  const [user, department] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: userId },
-      select: { id: true },
-    }),
-    prisma.department.findUnique({
-      where: { id: departmentId },
-      select: { id: true },
-    }),
-  ]);
+async function assertValidReferences(departmentId: string) {
+  const department = await prisma.department.findUnique({
+    where: { id: departmentId },
+    select: { id: true },
+  });
 
-  if (!user || !department) {
+  if (!department) {
     throw new InvalidTeacherReferenceError();
   }
 }
@@ -114,31 +113,37 @@ function throwKnownUniqueError(error: unknown): never {
     throw new InvalidTeacherReferenceError();
   }
 
+  if (isUniqueConstraintError(error)) {
+    const target = (error as any).meta?.target;
+    if (Array.isArray(target) && target.includes("email")) {
+      throw new Error(`Email already exists`);
+    }
+  }
+
   throw error;
 }
 
 export async function createTeacher(input: TeacherInput) {
   const data = normalizeTeacherInput(input);
 
-  await assertValidReferences(data.userId, data.departmentId);
+  await assertValidReferences(data.departmentId);
 
-  const [teacherWithEmployeeId, teacherWithUser] = await Promise.all([
-    prisma.teacher.findUnique({
-      where: { employeeId: data.employeeId },
-      select: { id: true },
-    }),
-    prisma.teacher.findUnique({
-      where: { userId: data.userId },
-      select: { id: true },
-    }),
-  ]);
+  const teacherWithEmployeeId = await prisma.teacher.findUnique({
+    where: { employeeId: data.employeeId },
+    select: { id: true },
+  });
 
   if (teacherWithEmployeeId) {
     throw new DuplicateEmployeeIdError();
   }
 
-  if (teacherWithUser) {
-    throw new DuplicateTeacherUserError();
+  const existingUser = await prisma.user.findUnique({
+    where: { email: data.email },
+    select: { id: true },
+  });
+
+  if (existingUser) {
+    throw new Error(`Email ${data.email} already exists`);
   }
 
   if (data.isHod && data.isActive) {
@@ -146,9 +151,27 @@ export async function createTeacher(input: TeacherInput) {
   }
 
   try {
-    return await prisma.teacher.create({
-      data,
-      include: teacherInclude,
+    return await prisma.$transaction(async (tx) => {
+      const passwordHash = await hashPassword(data.password || (data.employeeId + data.employeeId));
+
+      return await tx.teacher.create({
+        data: {
+          employeeId: data.employeeId,
+          isHod: data.isHod,
+          isActive: data.isActive,
+          department: { connect: { id: data.departmentId } },
+          user: {
+            create: {
+              name: data.name,
+              email: data.email,
+              passwordHash,
+              role: UserRole.TEACHER,
+              isActive: data.isActive,
+            },
+          },
+        },
+        include: teacherInclude,
+      });
     });
   } catch (error) {
     throwKnownUniqueError(error);
@@ -179,32 +202,31 @@ export async function updateTeacher(id: string, input: TeacherInput) {
   const data = normalizeTeacherInput(input);
   const teacher = await prisma.teacher.findUnique({
     where: { id },
-    select: { id: true },
+    select: { id: true, userId: true },
   });
 
   if (!teacher) {
     throw new TeacherNotFoundError();
   }
 
-  await assertValidReferences(data.userId, data.departmentId);
+  await assertValidReferences(data.departmentId);
 
-  const [teacherWithEmployeeId, teacherWithUser] = await Promise.all([
-    prisma.teacher.findUnique({
-      where: { employeeId: data.employeeId },
-      select: { id: true },
-    }),
-    prisma.teacher.findUnique({
-      where: { userId: data.userId },
-      select: { id: true },
-    }),
-  ]);
+  const teacherWithEmployeeId = await prisma.teacher.findUnique({
+    where: { employeeId: data.employeeId },
+    select: { id: true },
+  });
 
   if (teacherWithEmployeeId && teacherWithEmployeeId.id !== id) {
     throw new DuplicateEmployeeIdError();
   }
 
-  if (teacherWithUser && teacherWithUser.id !== id) {
-    throw new DuplicateTeacherUserError();
+  const existingUser = await prisma.user.findUnique({
+    where: { email: data.email },
+    select: { id: true },
+  });
+
+  if (existingUser && existingUser.id !== teacher.userId) {
+    throw new Error(`Email ${data.email} already exists`);
   }
 
   if (data.isHod && data.isActive) {
@@ -212,10 +234,30 @@ export async function updateTeacher(id: string, input: TeacherInput) {
   }
 
   try {
-    return await prisma.teacher.update({
-      where: { id },
-      data,
-      include: teacherInclude,
+    const passwordHash = data.password ? await hashPassword(data.password) : undefined;
+
+    return await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: teacher.userId },
+        data: {
+          name: data.name,
+          email: data.email,
+          isActive: data.isActive,
+          role: UserRole.TEACHER,
+          ...(passwordHash ? { passwordHash } : {}),
+        },
+      });
+
+      return await tx.teacher.update({
+        where: { id },
+        data: {
+          departmentId: data.departmentId,
+          employeeId: data.employeeId,
+          isHod: data.isHod,
+          isActive: data.isActive,
+        },
+        include: teacherInclude,
+      });
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {

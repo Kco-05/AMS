@@ -182,7 +182,7 @@ export async function createStudent(input: StudentInput) {
         throw new DuplicateEmailError(email);
       }
 
-      const passwordHash = await hashPassword(data.password || "student123");
+      const passwordHash = await hashPassword(data.password || (usn + usn));
 
       return await tx.student.create({
         data: {

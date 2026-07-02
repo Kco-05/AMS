@@ -8,10 +8,9 @@ import {
 
 export interface ClassSessionPayload {
   assignmentId: string;
-  date: string;
+  sessionDate: string;
   startTime: string;
   endTime: string;
-  hours: number;
   topic: string;
 }
 

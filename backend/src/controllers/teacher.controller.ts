@@ -3,16 +3,28 @@ import type { Request, Response } from "express";
 import * as teacherService from "../services/teacher.service";
 
 function getValidatedTeacherInput(req: Request, res: Response) {
-  const { userId, departmentId, employeeId, isHod, isActive } = req.body as {
-    userId?: unknown;
+  const { name, email, password, departmentId, employeeId, isHod, isActive } = req.body as {
+    name?: unknown;
+    email?: unknown;
+    password?: unknown;
     departmentId?: unknown;
     employeeId?: unknown;
     isHod?: unknown;
     isActive?: unknown;
   };
 
-  if (typeof userId !== "string" || userId.trim().length === 0) {
-    res.status(400).json({ message: "userId is required" });
+  if (typeof name !== "string" || name.trim().length === 0) {
+    res.status(400).json({ message: "name is required" });
+    return null;
+  }
+
+  if (typeof email !== "string" || email.trim().length === 0) {
+    res.status(400).json({ message: "email is required" });
+    return null;
+  }
+
+  if (password !== undefined && (typeof password !== "string" || password.length < 8)) {
+    res.status(400).json({ message: "password must be at least 8 characters long" });
     return null;
   }
 
@@ -37,9 +49,11 @@ function getValidatedTeacherInput(req: Request, res: Response) {
   }
 
   return {
-    userId,
-    departmentId,
-    employeeId,
+    name: name.trim(),
+    email: email.trim(),
+    password: typeof password === "string" ? password : undefined,
+    departmentId: departmentId.trim(),
+    employeeId: employeeId.trim(),
     isHod: isHod ?? false,
     isActive: isActive ?? true,
   };
